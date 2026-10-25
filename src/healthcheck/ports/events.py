@@ -37,7 +37,8 @@ class Event:
     user_hash: str | None
     kind: str
     # check: 신호등(TRUSTWORTHY 등) · out_of_scope · notice:종류 · retry · error · busy · no_callback
-    # reason·share: 직전 결과의 신호등 또는 none   small_talk: 인사 종류   welcome: intent 또는 command
+    # reason·share: 직전 결과의 신호등 또는 none   welcome: intent 또는 command
+    # small_talk: greeting · thanks · question · medicine(약 이야기) · unknown_food(사전 밖 음식·오타) · off_topic
     outcome: str | None = None
     # 확인 요청의 입력 종류와 형태. 글 내용이 아니라 분류만 담는다.
     input_kind: str | None = None
