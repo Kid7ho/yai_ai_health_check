@@ -92,8 +92,8 @@ _RETRY_TEXT = (
     "잠시 뒤에 다시 보내 주시면 확인해 드릴게요."
 )
 _OUT_OF_SCOPE_TEXT = (
-    "이건 음식이나 건강기능식품 이야기가 아니라서 확인해 드릴 수 없어요.\n"
-    "약이나 치료에 관한 것은 꼭 의사 선생님께 물어보세요."
+    "약이나 치료는 확인해 드릴 수 없어요.\n"
+    "의사나 약사에게 꼭 물어보세요."
 )
 
 # 누르면 보내는 말. skill.py가 이 말로 버튼을 알아보므로 그림 문자를 붙이지 않는다.
@@ -349,7 +349,8 @@ def render_small_talk(kind: str) -> dict:
     """주소가 아닌 짧은 말에 바로 답한다(인사·감사·질문·무관). 판정이 아니다."""
     guide = load_guide()
     text = str((guide.get("답") or {}).get(
-        {"greeting": "인사", "thanks": "감사", "question": "질문", "off_topic": "무관"}[kind], ""))
+        {"greeting": "인사", "thanks": "감사", "question": "질문", "medicine": "약", "unknown_food": "음식_미확인",
+         "off_topic": "무관"}[kind], ""))
     return _wrap_info(
         [_simple_text(text)],
         quick_replies=[_quick_reply(guide["버튼"]["사용법"]), _try_quick_reply()],
