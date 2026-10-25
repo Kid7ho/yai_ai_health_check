@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import logging
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 from typing import Protocol
@@ -78,6 +78,10 @@ class _Patterns:
     strict_left_ingredients: frozenset[str] = frozenset()
     # 흔한 음식 이름. 안내 문구를 고를 때만 쓰고 판정·검증에는 쓰지 않는다.
     food_words: tuple[str, ...] = ()
+    # 틀린 표기 → 바른 표기. 글자 수가 같은 것만 쓴다
+    typo_map: dict[str, str] = field(default_factory=dict)
+    # 자모 한 개 차이지만 성분 이름으로 고치지 않는 말
+    fuzzy_exclusions: frozenset[str] = frozenset()
 
 
 @lru_cache(maxsize=4)
@@ -165,6 +169,12 @@ def load_patterns(
         ingredient_lookup=lookup,
         strict_left_ingredients=strict_left,
         food_words=tuple(raw.get("일반_음식_이름") or ()),
+        typo_map={
+            str(wrong): str(right)
+            for wrong, right in (raw.get("흔한_오타") or {}).items()
+            if len(str(wrong)) == len(str(right))
+        },
+        fuzzy_exclusions=frozenset(str(word) for word in raw.get("근사_비교_제외") or ()),
     )
 
 
@@ -189,7 +199,7 @@ class RuleBasedClaimExtractor:
 
     def extract(self, text: str) -> ClaimSet:
         patterns = self._patterns
-        text = _blank_reference_lines(text or "")
+        text = _normalize(_blank_reference_lines(text or ""), patterns)
 
         # 의약품을 대체하라는 표현은 어디에 한 번만 나와도 거절한다.
         # 가장 위험한 유형이므로 문맥을 따지지 않는다.
@@ -513,6 +523,161 @@ def _contains_refusal(text: str, needles: tuple[str, ...], excluded_words: tuple
     return False
 
 
+# ─────────────────────────────────────────────────────────────
+# 오타·띄어쓰기 바로잡기 (2026-10-25)
+#
+# 어르신 글과 자동 자막에는 "홍 삼", "브루베리", "면연력", "좋데요"가 흔하다. 98건 점검에서
+# 글자를 그대로만 찾아 29건만 알아들었다. 바로잡은 글도 원문과 글자 수가 같게 둔다.
+# 주장 위치(span)가 원문을 가리키고, _blank_reference_lines도 같은 방식을 쓴다.
+# ─────────────────────────────────────────────────────────────
+
+_ELLIPSIS = re.compile(r"\.{2,}|…")
+_HANGUL_RUN = re.compile(r"[가-힣]+")
+_CHO = "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ"
+_JUNG = "ㅏㅐㅑㅒㅓㅔㅕㅖㅗㅘㅙㅚㅛㅜㅝㅞㅟㅠㅡㅢㅣ"
+_JONG = " ㄱㄲㄳㄴㄵㄶㄷㄹㄺㄻㄼㄽㄾㄿㅀㅁㅂㅄㅅㅆㅇㅈㅊㅋㅌㅍㅎ"
+# 자모 한 개 차이로 고치는 성분 이름의 최소 글자 수. 두 글자 이름(홍삼·마늘)은 '마눌'처럼
+# 다른 뜻의 말이 많아 흔한_오타 목록으로만 고친다.
+_FUZZY_MIN = 3
+
+
+def _normalize(text: str, patterns: _Patterns) -> str:
+    """흔한 오타와 낱말 속 공백을 바로잡는다. 글자 수는 바꾸지 않는다."""
+    fixes: list[tuple[str, str]] = []
+    # 말줄임표는 문장 끝이 아니다. "홍삼...면역력에...좋아요"가 세 문장으로 갈라졌다.
+    text = _ELLIPSIS.sub(lambda m: " " * len(m.group(0)), text)
+    text = _fix_latin_case(text, patterns.ingredient_lookup)
+    for wrong, right in patterns.typo_map.items():
+        if wrong in text:
+            fixes.append((wrong, right))
+            text = text.replace(wrong, right)
+    text = _join_split_words(text, patterns, fixes)
+    text = _fix_near_ingredients(text, patterns, fixes)
+    if fixes:
+        logger.info("오타·띄어쓰기 고침 %s", ", ".join(f"{a}→{b}" for a, b in fixes))
+    return text
+
+
+def _fix_latin_case(text: str, lookup: dict[str, str]) -> str:
+    """영문이 섞인 표기(비타민C, CoQ10, omega3)는 대소문자를 가리지 않는다. 앞뒤가 영문이면 낱말 속이라 뺀다."""
+    for variant in lookup:
+        if not re.search("[A-Za-z]", variant):
+            continue
+        text = re.sub(rf"(?<![A-Za-z]){re.escape(variant)}(?![A-Za-z])", variant, text, flags=re.IGNORECASE)
+    return text
+
+
+def _join_split_words(text: str, patterns: _Patterns, fixes: list[tuple[str, str]]) -> str:
+    """사전 이름과 효능 대상 안에 낀 공백 하나를 앞으로 옮긴다. "홍 삼이" → " 홍삼이".
+
+    두 글자 말은 앞이 한글이 아니고 뒤에 조사·공백이 올 때만 붙인다. 떨어진 두 조각이 각각
+    아는 말이면("관절 염증") 붙이지 않는다.
+    """
+    known = set(patterns.effect_targets) | set(patterns.ingredient_lookup)
+    words = {
+        word
+        for word in (*patterns.effect_targets, *set(patterns.ingredient_lookup.values()))
+        if len(word) >= 2 and _HANGUL_RUN.fullmatch(word)
+    } | {variant for variant in patterns.ingredient_lookup if len(variant) >= _FUZZY_MIN and _HANGUL_RUN.fullmatch(variant)}
+    for word in sorted(words, key=len, reverse=True):
+        for cut in range(1, len(word)):
+            left, right = word[:cut], word[cut:]
+            if left in known and len(left) >= 2:
+                continue
+            split = f"{left} {right}"
+            # 앞 조각은 낱말 첫머리여야 한다. "최고 혈압"이 "최 고혈압"이 됐다.
+            if len(word) == 2:
+                pattern = rf"(?<![가-힣]){re.escape(split)}(?=[{_PARTICLES}]|\s|$)"
+            else:
+                pattern = rf"(?<![가-힣]){re.escape(split)}"
+            if re.search(pattern, text):
+                fixes.append((split, word))
+                text = re.sub(pattern, f" {word}", text)
+    return text
+
+
+def _jamo(word: str) -> str:
+    out: list[str] = []
+    for char in word:
+        if _is_hangul(char):
+            code = ord(char) - 0xAC00
+            out.append(_CHO[code // 588] + _JUNG[(code % 588) // 28] + (_JONG[code % 28].strip()))
+        else:
+            out.append(char)
+    return "".join(out)
+
+
+def _one_edit(a: str, b: str) -> bool:
+    """자모 한 개를 바꾸거나 빼거나 더하면 같은가."""
+    if a == b or abs(len(a) - len(b)) > 1:
+        return False
+    if len(a) == len(b):
+        return sum(x != y for x, y in zip(a, b)) == 1
+    short, long_ = (a, b) if len(a) < len(b) else (b, a)
+    return any(long_[:i] + long_[i + 1 :] == short for i in range(len(long_)))
+
+
+def _fix_near_ingredients(text: str, patterns: _Patterns, fixes: list[tuple[str, str]]) -> str:
+    """세 글자 이상 성분 이름·효능 대상과 자모 한 개 차이인 말을 그 이름으로 고친다("브루베리", "맨역력").
+
+    효능 표현이 있고, 성분·효능 대상·질병 이름 중 하나가 바르게 쓰인 문장에서만 고친다. 실제 기사에서
+    "비타민이 풍부하고"를 비타민디로, "신장병"을 심장병으로 바꿔 없는 주장을 만든 적이 있어
+    아는 말, 아는 말에 조사가 붙은 꼴("비타민"+"이"), 근사_비교_제외는 건드리지 않는다.
+    """
+    names = sorted(
+        {
+            v
+            for v in (*patterns.ingredient_lookup, *patterns.effect_targets)
+            if len(v) >= _FUZZY_MIN and _HANGUL_RUN.fullmatch(v)
+        },
+        key=len,
+        reverse=True,
+    )
+    known = set(patterns.ingredient_lookup) | set(patterns.effect_targets) | set(patterns.food_words) | set(
+        patterns.disease_names
+    )
+    effects = tuple(e for _, group in patterns.effect_by_intensity for e in group)
+    name_jamo = {name: _jamo(name) for name in names}
+    chars = list(text)
+    offset = 0
+    for sentence in re.split(r"([.!?。\n]+)", text):
+        start_of_sentence = offset
+        offset += len(sentence)
+        if not (_contains_any(sentence, effects) and (
+            _find_first_each(sentence, patterns.effect_targets)
+            or _contains_any(sentence, patterns.disease_names)
+            or _find_ingredients(sentence, patterns.ingredient_lookup, patterns.strict_left_ingredients)
+        )):
+            continue
+        for run in _HANGUL_RUN.finditer(sentence):
+            word = run.group(0)
+            position = 0
+            while position < len(word):
+                exact = next((n for n in names if word.startswith(n, position)), None)
+                if exact:
+                    position += len(exact)
+                    continue
+                hit = None
+                for name in names:
+                    segment = word[position : position + len(name)]
+                    if len(segment) != len(name) or segment in known or segment in patterns.fuzzy_exclusions:
+                        continue
+                    # 아는 말에 한 글자가 붙은 꼴은 고치지 않는다. "비타민이"→비타민디, "관절임"→관절염
+                    if segment[:-1] in known or (segment[-1] in _PARTICLES and segment[:-1] == name[:-1]):
+                        continue
+                    if _one_edit(_jamo(segment), name_jamo[name]):
+                        hit = (segment, name)
+                        break
+                if hit is None:
+                    position += 1
+                    continue
+                at = start_of_sentence + run.start() + position
+                chars[at : at + len(hit[1])] = hit[1]
+                fixes.append(hit)
+                position += len(hit[1])
+    return "".join(chars)
+
+
 def _is_hangul(char: str) -> bool:
     return "가" <= char <= "힣"
 
@@ -554,8 +719,11 @@ _TAIL_WORDS = ("건강", "기능", "질환", "질병")
 
 def _short_target_pattern(needle: str) -> re.Pattern[str]:
     tails = "|".join(_TAIL_WORDS)
+    # 띄어 쓰지 않은 "블루베리가눈에좋아요"도 잡는다. 앞이 한글이면 그 글자가 조사(이·가·은·는)이고
+    # 그 앞도 한글일 때만 인정한다. "사이", "이이" 뒤는 낱말 속이라 뺀다(2026-10-25).
     return re.compile(
-        rf"(?<![가-힣]){re.escape(needle)}(?=[{_PARTICLES}]|\s*(?:{tails})|\s|$)"
+        rf"(?:(?<![가-힣])|(?<=[가-힣][이가은는]))(?<!사이)(?<!이이){re.escape(needle)}"
+        rf"(?=[{_PARTICLES}]|\s*(?:{tails})|\s|$)"
     )
 
 
