@@ -192,3 +192,63 @@ def test_질병_치료_활용형과_흔한_오타도_잡는다(extractor, text):
 @pytest.mark.parametrize("text", ["딸이 아기를 낳았어요", "암으로 죽는 사람이 많다고 합니다"])
 def test_질병_치료가_아닌_낳다·죽다는_잡지_않는다(extractor, text):
     assert extractor.extract(text).disease_cure_expression is False
+
+
+# ─────────────────────────────────────────────────────────────
+# 오타·띄어쓰기 (2026-10-25 점검: 98건 중 29건만 알아들었다)
+# ─────────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("text", "ingredient", "target"),
+    [
+        ("홍 삼이 면역력에 좋다", "홍삼", "면역력"),
+        ("홍삼이 면역 력에 좋다", "홍삼", "면역력"),
+        ("블루 베리가 눈에 좋아요", "블루베리", "눈"),
+        ("블루베리가눈에좋아요", "블루베리", "눈"),
+        ("홍삼...면역력에...좋아요", "홍삼", "면역력"),
+        ("브루베리가 눈 건강에 좋아요", "블루베리", "눈"),
+        ("루태인이 눈에 좋대요", "루테인", "눈"),
+        ("홍샴이 면역력에 좋다", "홍삼", "면역력"),
+        ("유상균이 장에 좋아요", "프로바이오틱스", "장"),
+        ("홍삼이 면연력에 좋다", "홍삼", "면역력"),
+        ("홍삼이 맨역력에 좋다", "홍삼", "면역력"),
+        ("홍삼이 면역력에 좋데요", "홍삼", "면역력"),
+        ("홍삼이 면역력에 조아요", "홍삼", "면역력"),
+        ("생강이 면역력을 높여 줘요", "생강", "면역력"),
+        ("비타민c가 면역력에 좋아요", "비타민C", "면역력"),
+        ("Omega3가 혈행에 좋다", "오메가3", "혈행"),
+        ("coq10이 피로에 좋아요", "코엔자임Q10", "피로"),
+    ],
+)
+def test_오타와_띄어쓰기를_바로잡아_주장을_찾는다(extractor, text, ingredient, target):
+    claims = extractor.extract(text).claims
+    assert any(c.ingredient == ingredient and target in c.claimed_effect.replace(" ", "") for c in claims), claims
+
+
+@pytest.mark.parametrize(
+    ("text", "unwanted"),
+    [
+        # 실제 기사에서 근사 비교가 없는 주장을 만들 뻔했다
+        ("비타민이 풍부하고 혈당을 떨어뜨리는 채소", "비타민D"),
+        ("무릎 관절임 강황이 관절에 좋다", None),
+    ],
+)
+def test_아는_말에_조사가_붙은_꼴은_성분으로_고치지_않는다(extractor, text, unwanted):
+    claims = extractor.extract(text).claims
+    if unwanted:
+        assert all(c.ingredient != unwanted for c in claims)
+    assert all("관절염" not in c.claimed_effect for c in claims)
+
+
+def test_낱말_중간의_공백은_붙이지_않는다(extractor):
+    """'최고 혈압'이 '최 고혈압'이 되면 고혈압 주장이 생긴다."""
+    claims = extractor.extract("최고 혈압이 높으면 마늘이 좋다").claims
+    assert all("고혈압" not in c.claimed_effect for c in claims)
+
+
+def test_바로잡아도_주장_위치는_원문과_맞는다(extractor):
+    text = "그런데 브루베리가 눈 건강에 좋아요"
+    claim = extractor.extract(text).claims[0]
+    start, end = claim.span
+    assert text[start:end] == "브루베리"
