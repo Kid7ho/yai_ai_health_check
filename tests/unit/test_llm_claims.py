@@ -243,7 +243,7 @@ async def test_음식_이야기가_없는_글은_확인_대상이_아니라고_�
     assert result.notice == "not_target"
     text = str(render(result))
     assert "본 서비스에서 확인하는 대상이 아니에요" in text
-    assert "참고용" in text  # 면책 문구는 안내에도 붙는다
+    assert "참고 정보" in text  # 면책 문구는 안내에도 붙는다
 
 
 async def test_음식_이야기는_있지만_주장을_못_찾으면_판정_보류로_둔다():

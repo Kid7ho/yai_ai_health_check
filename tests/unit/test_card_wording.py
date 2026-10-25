@@ -90,7 +90,7 @@ def test_근거에는_영어_제목_대신_편수를_보여_준다():
             o.get("simpleText", {}).get("text") or o.get("basicCard", {}).get("description", "")
             for o in payload["template"]["outputs"]
         )
-        assert "2편 중 뒷받침 2편, 반박 0편" in text
+        assert "2편 중 효과 있다 2편, 효과 없다 0편" in text
         assert "immunity" not in text and "Polysaccharide" not in text
 
 
@@ -103,7 +103,7 @@ def test_행정_용어_대신_쉬운_말을_쓴다():
 def test_근거_카드에_연구_원문_링크_버튼이_있다():
     card = render_reason(reason_result(), image_base_url="https://example.com")["template"]["outputs"][0]["basicCard"]
     assert card["buttons"] == [
-        {"action": "webLink", "label": "📄 연구 자세히 보기", "webLinkUrl": "https://paper.example/1"}
+        {"action": "webLink", "label": "📄 연구 원문(영어)", "webLinkUrl": "https://paper.example/1"}
     ]
 
 
