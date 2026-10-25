@@ -58,7 +58,8 @@ def test_근거_화면도_검수용_근거를_보여_주지_않는다():
     verdict = load_ruleset().evaluate(vi())
     text = "\n".join(texts(render_reason(CheckResult(verdict=verdict))))
 
-    assert "판단을 미룰게요" in text
+    # 기본 입력은 국가 인정 없음 · 뒷받침 0편이라 R-095가 받는다(v0.19)
+    assert "효과를 뒷받침하는 연구도 찾지 못했어요" in text
     assert "보수적 기본값" not in text
 
 
