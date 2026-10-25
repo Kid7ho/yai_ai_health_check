@@ -98,7 +98,7 @@ def test_근거_화면_표시에도_면책과_금지_표현_검사가_적용된�
 def test_결과_카드에는_보여_주지_않는다():
     """근거 화면에만 보여 주기로 했다."""
     payload = render(result_with(("정관장",), ("의사",)))
-    card = payload["template"]["outputs"][0]["textCard"]["description"]
+    card = payload["template"]["outputs"][0]["textCard"]["description"].replace(DISCLAIMER, "")
     assert "정관장" not in card
     assert "의사" not in card
 

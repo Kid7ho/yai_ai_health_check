@@ -46,7 +46,9 @@ GUARD_PATH = Path(__file__).resolve().parents[3] / "rules" / "response_guard.yam
 GUIDE_PATH = Path(__file__).resolve().parents[3] / "rules" / "guide.yaml"
 
 # 면책 문구. 모든 응답에 들어간다. 이 값을 비우거나 우회할 경로를 만들지 않는다.
-DISCLAIMER = "이 결과는 참고용이며 진단이 아닙니다."
+# 가족 테스트(2026-10-25)에서 "참고용이지 진단이 아니라니, 믿으라는 거야 말라는 거야?"라는 말을 들었다.
+# 무엇을 근거로 했고 다음에 누구와 상의하면 되는지 함께 말한다. 진단이 아니라는 뜻은 그대로 남긴다.
+DISCLAIMER = "식약처 자료와 논문으로 본 참고 정보예요.\n진단이 아니니 의사·약사와 상의하세요."
 
 # 카카오 포맷 제약
 _MAX_SIMPLE_TEXT = 1000
@@ -252,7 +254,9 @@ def render_reason(result: CheckResult, *, image_base_url: str | None = None) -> 
                 "title": _REASON_TITLE,
                 # 출처를 따로 말풍선으로 두지 않고 카드 안에 한두 줄로 줄여 넣는다.
                 "description": "\n\n".join(
-                    part for part in (reason or _NO_CLAIM_TEXT, _compact_sources(result)) if part
+                    part
+                    for part in (reason or _NO_CLAIM_TEXT, _authority_note(result), _compact_sources(result))
+                    if part
                 ),
             }
         }
@@ -264,6 +268,8 @@ def render_reason(result: CheckResult, *, image_base_url: str | None = None) -> 
     lines = [f"{LABEL_TEXT[verdict.label]}", ""]
     if reason:
         lines.append(reason)
+    if _authority_note(result):
+        lines.append(_authority_note(result))
     if details:
         lines.extend(["", *details])
     return _wrap([_simple_text("\n".join(lines))])
@@ -580,7 +586,7 @@ def _describe(result: CheckResult) -> str:
     checked = _checked_claim_text(result)
     if checked:
         reason = result.verdict.guidance.strip()
-        return "\n".join(part for part in (_checked_title(result), checked, reason) if part)
+        return "\n".join(part for part in (_checked_title(result), checked, reason, _send_note(result)) if part)
     return _NO_CLAIM_TEXT
 
 
@@ -593,7 +599,7 @@ def _checked_caption(result: CheckResult) -> str:
     reason = result.verdict.guidance.strip()
     title = _checked_title(result)
     prefix = "" if title == _CHECKED_TITLE else _PART_NOTE.get(title, "")
-    return "\n".join(part for part in (prefix, reason) if part) or title
+    return "\n".join(part for part in (prefix, reason, _send_note(result)) if part) or title
 
 
 # 영상·글 속 한 문장만 판정했다는 짧은 표시
@@ -694,17 +700,39 @@ def _sources(result: CheckResult) -> list[str]:
         if academic.papers:
             # 찬반을 판단할 수 없는 논문도 편수에 들어간다. "9편 (뒷받침 4편)"은
             # 합이 맞지 않아 보여서 "중"을 붙인다.
-            sources.append(
-                f"관련 연구 {len(academic.papers)}편 중 "
-                f"뒷받침 {academic.supporting}편, 반박 {academic.refuting}편"
-            )
+            sources.append(_paper_summary(academic))
         else:
             sources.append("관련 연구를 찾지 못했어요")
 
     return sources
 
 
-_PAPER_BUTTON = "📄 연구 자세히 보기"
+# 누르면 영어 논문이 열린다. 모르고 눌러 당황하지 않게 이름에 적는다(2026-10-25 가족 테스트).
+_PAPER_BUTTON = "📄 연구 원문(영어)"
+
+
+# 안부 인사로 건강 정보를 그대로 보내는 어르신이 많았다(2026-10-25 가족 테스트). 믿을 만해요가 아니면
+# 다른 분께 보내기 전에 멈춰 보게 한다.
+_SEND_NOTE = "보내기 전에 한 번 더 생각해 주세요."
+# "TV에 나온 의사가 한 말인데 틀렸다고?" 말한 사람을 부정하는 것으로 읽히지 않게 한다.
+_AUTHORITY_NOTE = "말한 사람이 틀렸다는 뜻은 아니에요. 공식 자료와 다른 점이 있어요."
+
+
+def _send_note(result: CheckResult) -> str:
+    return "" if result.verdict.label == Label.TRUSTWORTHY else _SEND_NOTE
+
+
+def _authority_note(result: CheckResult) -> str:
+    """전문가 역할(의사 등)이 나온 글이 조심하세요·주의하세요일 때만 붙인다."""
+    claims = result.claims
+    if claims is None or not claims.authority_roles:
+        return ""
+    return _AUTHORITY_NOTE if result.verdict.label in (Label.CAUTION, Label.WARNING) else ""
+
+
+def _paper_summary(academic) -> str:
+    """연구 편수를 쉬운 말로. 찬반을 판단할 수 없는 논문도 편수에 들어가 합이 맞지 않을 수 있다."""
+    return f"연구 {len(academic.papers)}편 중 효과 있다 {academic.supporting}편, 효과 없다 {academic.refuting}편"
 
 
 def _compact_sources(result: CheckResult) -> str:
@@ -712,24 +740,22 @@ def _compact_sources(result: CheckResult) -> str:
     lines: list[str] = []
     mfds = result.mfds
     if mfds is not None and mfds.lookup_failed:
-        lines.append("식약처: 지금 확인하지 못함")
+        lines.append("식약처 자료는 지금 확인하지 못했어요")
     if mfds is not None and not mfds.lookup_failed:
         if mfds.recognition in ("INDIVIDUAL", "NOTIFIED"):
-            lines.append("식약처: 인정된 기능성 원료")
+            lines.append("식약처가 인정한 효능이에요")
         elif mfds.recognition == "NOT_RECOGNIZED":
-            lines.append("식약처: 이 효능은 인정되지 않음")
+            lines.append("식약처가 인정한 효능은 아니에요")
     academic = result.academic
     if academic is not None and not academic.lookup_failed:
         if academic.papers:
-            lines.append(
-                f"연구: {len(academic.papers)}편 중 뒷받침 {academic.supporting}편, 반박 {academic.refuting}편"
-            )
+            lines.append(_paper_summary(academic))
         else:
-            lines.append("연구: 관련 연구를 찾지 못함")
+            lines.append("관련 연구를 찾지 못했어요")
     claims = result.claims
     if claims is not None and claims.authority_roles:
         # 권위를 빌리는 글인지 알아볼 수 있게 남긴다. 실제 인물인지는 확인하지 않는다.
-        lines.append(f"언급된 역할: {', '.join(claims.authority_roles[:2])} (확인 안 함)")
+        lines.append(f"글에 나온 사람: {', '.join(claims.authority_roles[:2])} (실제인지 확인 안 함)")
     return "\n".join(lines)
 
 

@@ -113,7 +113,9 @@ from healthcheck.pipeline.small_talk import classify_small_talk  # noqa: E402
         ("점심 뭐 먹을까", "off_topic"),
         ("시간 있으세요 사장님", "off_topic"),
         # 2026-10-25 가족 테스트. 사전 밖 음식과 오타가 '무관'으로 떨어졌다
-        ("브루베리는 암 치료에 도움된다", "unknown_food"),
+        ("브루베리가 눈 건강에 좋아요", "unknown_food"),
+        # '치료에 도움'은 질병 치료 표현이라 음식을 몰라도 확인 과정으로 보낸다(v0.19, R-021)
+        ("브루베리는 암 치료에 도움된다", None),
         ("토마토가 혈압에 좋다", "unknown_food"),
         ("토마토는 암 예방에 좋다", "unknown_food"),
         ("루태인이 눈에 좋아요", "unknown_food"),
