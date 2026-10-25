@@ -159,3 +159,36 @@ def test_마약_끊는_이야기는_약_중단_권유가_아니다(extractor):
     """관절 영상 자막의 '마약 끊어내는 과정'이 즉시 거절에 걸렸다."""
     assert extractor.extract("마치 마약 끊어내는 과정처럼 단맛을 끊어내세요").in_scope is True
     assert extractor.extract("혈압약 끊고 마늘즙만 드세요").in_scope is False
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "홍삼이 면역력에 안 좋아요",
+        "홍삼은 면역력에 별로 도움 안 돼요",
+        "블루베리는 눈 건강에 효과가 없대요",
+        "유산균은 장 건강에 좋지 않습니다",
+    ],
+)
+def test_효과가_없다는_말은_주장으로_보지_않는다(extractor, text):
+    """2026-10-25 점검. '좋아요'·'도움'만 잡혀 믿을 만해요로 뒤집혔다."""
+    assert extractor.extract(text).claims == ()
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "강황이 암을 치료해요",
+        "블루베리 먹으면 당뇨가 낳는다",
+        "이 즙 먹으면 암 세포가 다 죽어요",
+        "마늘로 고혈압이 치료됨",
+    ],
+)
+def test_질병_치료_활용형과_흔한_오타도_잡는다(extractor, text):
+    """2026-10-25 점검. 알 수 없어요나 음식 미확인 안내로 빠졌다."""
+    assert extractor.extract(text).disease_cure_expression is True
+
+
+@pytest.mark.parametrize("text", ["딸이 아기를 낳았어요", "암으로 죽는 사람이 많다고 합니다"])
+def test_질병_치료가_아닌_낳다·죽다는_잡지_않는다(extractor, text):
+    assert extractor.extract(text).disease_cure_expression is False
