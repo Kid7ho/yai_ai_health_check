@@ -172,7 +172,7 @@ flowchart LR
 
 | 이름 | 역할 |
 |---|---|
-| **현진명** (팀장) | 팀 리드 · 서비스 기획 · 개발 전체 &nbsp; [![GitHub](https://img.shields.io/badge/-Kid7ho-181717?logo=github&logoColor=white)](https://github.com/Kid7ho) [![LinkedIn](https://img.shields.io/badge/-LinkedIn-0A66C2?logo=linkedin&logoColor=white)](https://www.linkedin.com/in/imjimmy03) |
+| **현진명** (팀장) | 팀 리드 · 서비스 기획 · 개발 전체 &nbsp; [![GitHub](https://img.shields.io/badge/-Kid7ho-181717?logo=github&logoColor=white)](https://kid7ho.github.io/) [![LinkedIn](https://img.shields.io/badge/-LinkedIn-0A66C2?logo=linkedin&logoColor=white)](https://www.linkedin.com/in/imjimmy03) |
 | 곽나연 | 현장 봉사 진행 · 공모전 본선 발표 지원 |
 | 이강원 | 현장 봉사 진행 · 공모전 본선 발표 지원 |
 | 이현준 | 현장 봉사 진행 · 공모전 본선 발표 지원 |
