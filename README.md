@@ -17,6 +17,8 @@
 ## 📌 소개
 
 > 어르신이 카카오톡으로 받은 건강정보를 채널에 공유하면, 학술 논문과 식약처 공공데이터로 확인해 신호등 4단계로 알려 주는 카카오톡 서비스입니다.
+>
+> *A KakaoTalk service that checks the health information older adults receive against academic papers and Korea's food safety data, and answers with a four-level traffic light.*
 
 단톡방으로 퍼지는 "이 즙만 먹으면 당뇨가 완치돼요" 같은 건강정보를, 새 앱을 설치하지 않고 **늘 쓰던 카카오톡 공유 한 번**으로 확인할 수 있게 만들었습니다.
 경기도자원봉사센터 공모전에서 **이사장상**을 받았고, 이 서비스로 복지관 어르신들께 직접 사용법을 알려 드리는 **현장 봉사**까지 진행했습니다.
